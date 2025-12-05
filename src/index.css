@@ -1,0 +1,47 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply antialiased;
+  }
+}
+
+@layer components {
+  .quill-editor {
+    @apply rounded-lg border border-gray-300 focus-within:border-primary-500 focus-within:ring-2 focus-within:ring-primary-200;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  
+  .quill-editor .ql-container {
+    @apply border-0 rounded-b-lg;
+    font-size: 14px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  
+  .quill-editor .ql-container .ql-editor {
+    flex: 1;
+    min-height: 200px;
+    overflow-y: auto;
+  }
+  
+  .quill-editor .ql-toolbar {
+    @apply border-0 border-b border-gray-300 rounded-t-lg bg-gray-50;
+    padding: 8px 12px;
+    flex-shrink: 0;
+  }
+  
+  .quill-editor .ql-toolbar .ql-formats {
+    margin-right: 8px;
+  }
+  
+  .quill-editor .ql-toolbar button {
+    padding: 4px;
+  }
+}
