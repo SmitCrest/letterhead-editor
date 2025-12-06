@@ -1,32 +1,34 @@
 import { memo, useState, useEffect } from "react";
-import { PLACEHOLDERS, extractPlaceholders, replacePlaceholders } from "../utils/placeholders";
+import {
+  PLACEHOLDERS,
+  extractPlaceholders,
+  replacePlaceholders,
+} from "../utils/placeholders";
 
-const PlaceholderValuesForm = memo(({ isOpen, onClose, onSave, pages }) => {
+const PlaceholderValuesForm = memo(({ isOpen, onClose, onSave, content }) => {
   const [values, setValues] = useState({});
   const [extractedPlaceholders, setExtractedPlaceholders] = useState([]);
 
   useEffect(() => {
-    if (isOpen && pages) {
-      // Extract all unique placeholders from all pages
+    if (isOpen && content) {
+      // Extract all unique placeholders from content
       const allPlaceholders = new Set();
-      pages.forEach(page => {
-        const placeholders = extractPlaceholders(page);
-        placeholders.forEach(p => allPlaceholders.add(p));
-      });
+      const placeholders = extractPlaceholders(content);
+      placeholders.forEach((p) => allPlaceholders.add(p));
       setExtractedPlaceholders(Array.from(allPlaceholders));
-      
+
       // Initialize values with existing or empty
       const initialValues = {};
-      Array.from(allPlaceholders).forEach(placeholder => {
-        const key = placeholder.replace(/[{}]/g, '');
-        initialValues[key] = values[key] || '';
+      Array.from(allPlaceholders).forEach((placeholder) => {
+        const key = placeholder.replace(/[{}]/g, "");
+        initialValues[key] = values[key] || "";
       });
       setValues(initialValues);
     }
-  }, [isOpen, pages]);
+  }, [isOpen, content]);
 
   const handleChange = (key, value) => {
-    setValues(prev => ({ ...prev, [key]: value }));
+    setValues((prev) => ({ ...prev, [key]: value }));
   };
 
   const handleSave = () => {
@@ -52,8 +54,18 @@ const PlaceholderValuesForm = memo(({ isOpen, onClose, onSave, pages }) => {
               onClick={handleCancel}
               className="text-gray-400 hover:text-gray-600"
             >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+              <svg
+                className="w-5 h-5"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M6 18L18 6M6 6l12 12"
+                />
               </svg>
             </button>
           </div>
@@ -63,14 +75,16 @@ const PlaceholderValuesForm = memo(({ isOpen, onClose, onSave, pages }) => {
           {extractedPlaceholders.length === 0 ? (
             <div className="text-center py-8 text-gray-500">
               <p>No placeholders found in your content.</p>
-              <p className="text-sm mt-2">Add placeholders using the "Insert Placeholder" button.</p>
+              <p className="text-sm mt-2">
+                Add placeholders using the "Insert Placeholder" button.
+              </p>
             </div>
           ) : (
             <div className="space-y-4">
               {extractedPlaceholders.map((placeholder) => {
-                const key = placeholder.replace(/[{}]/g, '');
+                const key = placeholder.replace(/[{}]/g, "");
                 const placeholderInfo = Object.values(PLACEHOLDERS).find(
-                  p => p.key === placeholder
+                  (p) => p.key === placeholder
                 );
                 const label = placeholderInfo?.label || key;
                 const example = placeholderInfo?.example || "";
@@ -120,4 +134,3 @@ const PlaceholderValuesForm = memo(({ isOpen, onClose, onSave, pages }) => {
 PlaceholderValuesForm.displayName = "PlaceholderValuesForm";
 
 export default PlaceholderValuesForm;
-

@@ -4,10 +4,16 @@ import { generatePdfWithLetterhead, createPdfBlobUrl } from "../utils/pdfUtils";
 /**
  * Custom hook for PDF generation with optimized debouncing
  * @param {File} letterheadFile - The letterhead PDF file
- * @param {string[]} pages - Array of HTML content for each page
+ * @param {string} content - Single HTML content string
  * @param {Object} placeholderValues - Object with placeholder values to replace
+ * @param {Object} config - PDF configuration (margins, repeatHeaderFooter)
  */
-export function usePdfGenerator(letterheadFile, pages, placeholderValues = {}) {
+export function usePdfGenerator(
+  letterheadFile,
+  content,
+  placeholderValues = {},
+  config = {}
+) {
   const [previewUrl, setPreviewUrl] = useState(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState(null);
@@ -32,7 +38,7 @@ export function usePdfGenerator(letterheadFile, pages, placeholderValues = {}) {
     }
 
     // Reset preview if no content or file
-    const hasContent = pages && pages.some((page) => page.trim() !== "");
+    const hasContent = content && content.trim() !== "";
     if (!letterheadFile || !hasContent) {
       if (previewUrlRef.current) {
         URL.revokeObjectURL(previewUrlRef.current);
@@ -54,8 +60,9 @@ export function usePdfGenerator(letterheadFile, pages, placeholderValues = {}) {
       try {
         const pdfBytes = await generatePdfWithLetterhead(
           letterheadFile,
-          pages,
-          placeholderValues
+          content,
+          placeholderValues,
+          config
         );
 
         // Check if operation was aborted
@@ -76,7 +83,7 @@ export function usePdfGenerator(letterheadFile, pages, placeholderValues = {}) {
           return; // Ignore abort errors
         }
         console.error("PDF Generation Error:", err);
-        setError(err.message);
+        setError(err.message || "An error occurred while generating the PDF");
         if (previewUrlRef.current) {
           URL.revokeObjectURL(previewUrlRef.current);
           setPreviewUrl(null);
@@ -97,7 +104,7 @@ export function usePdfGenerator(letterheadFile, pages, placeholderValues = {}) {
         abortControllerRef.current.abort();
       }
     };
-  }, [letterheadFile, pages, placeholderValues]);
+  }, [letterheadFile, content, placeholderValues, config]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -110,4 +117,3 @@ export function usePdfGenerator(letterheadFile, pages, placeholderValues = {}) {
 
   return { previewUrl, isGenerating, error };
 }
-

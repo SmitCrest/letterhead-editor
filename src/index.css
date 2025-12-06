@@ -44,4 +44,18 @@
   .quill-editor .ql-toolbar button {
     padding: 4px;
   }
+
+  /* Page break marker styling */
+  .page-break-marker {
+    border-top: 2px dashed #ccc !important;
+    padding: 10px 0 !important;
+    margin: 20px 0 !important;
+    text-align: center !important;
+    color: #999 !important;
+    font-size: 12px !important;
+    background: #f9fafb !important;
+    user-select: none !important;
+    pointer-events: none !important;
+  }
+
 }
