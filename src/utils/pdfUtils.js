@@ -1,4 +1,4 @@
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, rgb } from "pdf-lib";
 import htmlToPdfmake from "html-to-pdfmake";
 import pdfMake from "pdfmake/build/pdfmake";
 import pdfFonts from "pdfmake/build/vfs_fonts";
@@ -450,6 +450,327 @@ export async function generatePdfWithLetterhead(
   }
 
   return await finalPdf.save();
+}
+
+/**
+ * Generates a PDF with header/footer images for multiple pages
+ * @param {Object} headerFooterConfig - Configuration object with header/footer images and settings
+ * @param {string} content - Single HTML content string (will be split by page breaks)
+ * @param {Object} placeholderValues - Object with placeholder values to replace
+ * @param {Object} config - PDF configuration (margins, etc.)
+ * @returns {Promise<Uint8Array>} PDF bytes
+ */
+export async function generatePdfWithHeaderFooter(
+  headerFooterConfig,
+  content,
+  placeholderValues = {},
+  config = {
+    margins: { top: 140, right: 60, bottom: 100, left: 60 },
+  }
+) {
+  // A4 dimensions in points
+  const A4_WIDTH = 595.28;
+  const A4_HEIGHT = 841.89;
+
+  // Split content by page breaks
+  const pageContents = splitContentByPageBreaks(content);
+
+  if (pageContents.length === 0) {
+    throw new Error("No content to generate PDF");
+  }
+
+  const finalPdf = await PDFDocument.create();
+  const totalPages = pageContents.length;
+
+  // Load header and footer images if they exist
+  let headerImage = null;
+  let footerImage = null;
+
+  if (headerFooterConfig?.headerImage) {
+    try {
+      const headerArrayBuffer =
+        await headerFooterConfig.headerImage.arrayBuffer();
+      const headerBytes = new Uint8Array(headerArrayBuffer);
+      // Try PNG first, then JPEG
+      try {
+        headerImage = await finalPdf.embedPng(headerBytes);
+      } catch {
+        headerImage = await finalPdf.embedJpg(headerBytes);
+      }
+    } catch (error) {
+      console.warn("Failed to embed header image:", error);
+    }
+  }
+
+  if (headerFooterConfig?.footerImage) {
+    try {
+      const footerArrayBuffer =
+        await headerFooterConfig.footerImage.arrayBuffer();
+      const footerBytes = new Uint8Array(footerArrayBuffer);
+      // Try JPEG first, then PNG
+      try {
+        footerImage = await finalPdf.embedJpg(footerBytes);
+      } catch {
+        footerImage = await finalPdf.embedPng(footerBytes);
+      }
+    } catch (error) {
+      console.warn("Failed to embed footer image:", error);
+    }
+  }
+
+  // Process each page separately
+  for (let pageIndex = 0; pageIndex < pageContents.length; pageIndex++) {
+    const isFirstPage = pageIndex === 0;
+    const isLastPage = pageIndex === totalPages - 1;
+
+    let pageContent = pageContents[pageIndex];
+
+    // Remove page break markers
+    pageContent = removePageBreakMarkers(pageContent);
+
+    // Replace placeholders
+    pageContent = replacePlaceholders(pageContent, placeholderValues);
+
+    // Final cleanup
+    pageContent = removePageBreakMarkers(pageContent);
+
+    // Determine if header/footer should be shown on this page
+    const showHeader =
+      headerImage &&
+      shouldShowHeader(
+        headerFooterConfig.headerRule || "all",
+        isFirstPage,
+        isLastPage,
+        totalPages
+      );
+
+    const showFooter =
+      footerImage &&
+      shouldShowFooter(
+        headerFooterConfig.footerRule || "all",
+        isFirstPage,
+        isLastPage,
+        totalPages
+      );
+
+    // Calculate header/footer heights for this page
+    const headerHeight = showHeader
+      ? headerFooterConfig.headerHeight || 100
+      : 0;
+    const footerHeight = showFooter ? headerFooterConfig.footerHeight || 80 : 0;
+
+    // Calculate content area dimensions
+    const contentAreaHeight = A4_HEIGHT - headerHeight - footerHeight;
+    const contentAreaWidth = A4_WIDTH;
+
+    // Use base margins for content area
+    const adjustedMargins = {
+      top: config.margins?.top || 60,
+      right: config.margins?.right || 60,
+      bottom: config.margins?.bottom || 60,
+      left: config.margins?.left || 60,
+    };
+
+    // Convert HTML to PDF content
+    const html = `<div style="font-family: Roboto; font-size: 12pt; line-height: 1.6;">${pageContent}</div>`;
+    const pdfContent = htmlToPdfmake(html);
+
+    const margins = [
+      adjustedMargins.left,
+      adjustedMargins.top,
+      adjustedMargins.right,
+      adjustedMargins.bottom,
+    ];
+
+    // Generate content PDF sized to content area
+    const docDefinition = {
+      pageSize: { width: contentAreaWidth, height: contentAreaHeight },
+      pageMargins: margins,
+      content: pdfContent,
+      defaultStyle: { font: "Roboto" },
+    };
+
+    // Generate content PDF for this page
+    const pdfDoc = pdfMake.createPdf(docDefinition);
+    const contentPdfBytes = await new Promise((resolve) => {
+      pdfDoc.getBuffer((buffer) => resolve(buffer));
+    });
+
+    const contentPdf = await PDFDocument.load(contentPdfBytes);
+    const contentPageCount = contentPdf.getPageCount();
+
+    // Check if content is too long
+    if (contentPageCount > 1 && pageContents.length === 1) {
+      throw new Error(
+        "CONTENT_TOO_LONG: The content is too long and spans multiple pages. Please use page breaks to split the content into separate pages."
+      );
+    }
+
+    // Embed the content PDF
+    let embeddedPdf;
+    try {
+      embeddedPdf = await finalPdf.embedPdf(contentPdfBytes);
+    } catch (embedError) {
+      if (pageContents.length === 1) {
+        throw new Error(
+          "CONTENT_TOO_LONG: The content is too long and cannot be embedded. Please use page breaks to split the content into separate pages."
+        );
+      } else {
+        throw new Error(
+          `Failed to embed content PDF: ${embedError.message}. Please try splitting the content into smaller sections using page breaks.`
+        );
+      }
+    }
+
+    // For each page in the content PDF, add header/footer and overlay content
+    for (let i = 0; i < contentPageCount; i++) {
+      // Create new page
+      const page = finalPdf.addPage([A4_WIDTH, A4_HEIGHT]);
+
+      // Calculate header and footer heights for this page
+      const pageHeaderHeight =
+        showHeader && headerImage ? headerFooterConfig.headerHeight || 100 : 0;
+      const pageFooterHeight =
+        showFooter && footerImage ? headerFooterConfig.footerHeight || 80 : 0;
+
+      // Draw header first (as background layer)
+      if (showHeader && headerImage) {
+        const headerWidth = A4_WIDTH;
+        const headerDisplayHeight = pageHeaderHeight;
+
+        // Get image dimensions
+        const headerImgWidth = headerImage.width;
+        const headerImgHeight = headerImage.height;
+
+        // Calculate scale to fit width
+        const scale = headerWidth / headerImgWidth;
+        const scaledHeight = headerImgHeight * scale;
+
+        // Use the display height if it's smaller, otherwise use scaled height
+        const finalHeight = Math.min(headerDisplayHeight, scaledHeight);
+        const finalWidth = (finalHeight / headerImgHeight) * headerImgWidth;
+
+        page.drawImage(headerImage, {
+          x: 0,
+          y: A4_HEIGHT - finalHeight,
+          width: finalWidth,
+          height: finalHeight,
+        });
+      }
+
+      // Draw content in the content area (between header and footer)
+      // Draw content first, then footer will be drawn on top to ensure visibility
+      try {
+        if (embeddedPdf && Array.isArray(embeddedPdf) && embeddedPdf[i]) {
+          // Calculate content area dimensions
+          const contentAreaHeight =
+            A4_HEIGHT - pageHeaderHeight - pageFooterHeight;
+
+          // Draw the content PDF in the content area
+          // Position it starting from footerHeight so it doesn't cover the footer space
+          page.drawPage(embeddedPdf[i], {
+            x: 0,
+            y: pageFooterHeight,
+            width: A4_WIDTH,
+            height: contentAreaHeight,
+          });
+        } else {
+          if (pageContents.length === 1) {
+            throw new Error(
+              "CONTENT_TOO_LONG: The content is too long and spans multiple pages. Please use page breaks to split the content into separate pages."
+            );
+          } else {
+            throw new Error(
+              `Failed to embed page ${
+                i + 1
+              } of content PDF. Please try splitting the content into smaller sections using page breaks.`
+            );
+          }
+        }
+      } catch (drawError) {
+        if (pageContents.length === 1) {
+          throw new Error(
+            "CONTENT_TOO_LONG: The content is too long and cannot be drawn on the PDF. Please use page breaks to split the content into separate pages."
+          );
+        } else {
+          throw new Error(
+            `Failed to draw page ${i + 1} of content PDF: ${
+              drawError.message
+            }. Please try splitting the content into smaller sections using page breaks.`
+          );
+        }
+      }
+
+      // Draw footer AFTER content so it appears on top (at the bottom of the page)
+      // First draw a white rectangle to ensure footer area is clear, then draw footer image
+      const shouldDrawFooter = showFooter && footerImage;
+      if (shouldDrawFooter) {
+        const footerWidth = A4_WIDTH;
+        const footerDisplayHeight = pageFooterHeight;
+
+        // Get image dimensions
+        const footerImgWidth = footerImage.width;
+        const footerImgHeight = footerImage.height;
+
+        // Calculate scale to fit width
+        const scale = footerWidth / footerImgWidth;
+        const scaledHeight = footerImgHeight * scale;
+
+        // Use the display height if it's smaller, otherwise use scaled height
+        const finalHeight = Math.min(footerDisplayHeight, scaledHeight);
+        const finalWidth = (finalHeight / footerImgHeight) * footerImgWidth;
+
+        // Draw white background rectangle first to clear any content that might have covered it
+        page.drawRectangle({
+          x: 0,
+          y: 0,
+          width: A4_WIDTH,
+          height: finalHeight,
+          color: rgb(1, 1, 1), // White background
+        });
+
+        // Draw footer image on top of the white background
+        page.drawImage(footerImage, {
+          x: 0,
+          y: 0,
+          width: finalWidth,
+          height: finalHeight,
+        });
+      }
+    }
+  }
+
+  return await finalPdf.save();
+}
+
+/**
+ * Determines if header should be shown on a page based on rules
+ */
+function shouldShowHeader(rule, isFirstPage, isLastPage, totalPages) {
+  switch (rule) {
+    case "first":
+      return isFirstPage;
+    case "except-first":
+      return !isFirstPage;
+    case "all":
+    default:
+      return true;
+  }
+}
+
+/**
+ * Determines if footer should be shown on a page based on rules
+ */
+function shouldShowFooter(rule, isFirstPage, isLastPage, totalPages) {
+  switch (rule) {
+    case "last":
+      return isLastPage;
+    case "except-last":
+      return !isLastPage;
+    case "all":
+    default:
+      return true;
+  }
 }
 
 /**

@@ -1,9 +1,15 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { generatePdfWithLetterhead, createPdfBlobUrl } from "../utils/pdfUtils";
+import {
+  generatePdfWithLetterhead,
+  generatePdfWithHeaderFooter,
+  createPdfBlobUrl,
+} from "../utils/pdfUtils";
 
 /**
  * Custom hook for PDF generation with optimized debouncing
- * @param {File} letterheadFile - The letterhead PDF file
+ * Supports both PDF letterhead template and header/footer images
+ * @param {File} letterheadFile - The letterhead PDF file (optional, if using header/footer images)
+ * @param {Object} headerFooterConfig - Configuration for header/footer images (optional)
  * @param {string} content - Single HTML content string
  * @param {Object} placeholderValues - Object with placeholder values to replace
  * @param {Object} config - PDF configuration (margins, repeatHeaderFooter)
@@ -12,7 +18,8 @@ export function usePdfGenerator(
   letterheadFile,
   content,
   placeholderValues = {},
-  config = {}
+  config = {},
+  headerFooterConfig = null
 ) {
   const [previewUrl, setPreviewUrl] = useState(null);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -37,9 +44,16 @@ export function usePdfGenerator(
       clearTimeout(timeoutRef.current);
     }
 
-    // Reset preview if no content or file
+    // Reset preview if no content
     const hasContent = content && content.trim() !== "";
-    if (!letterheadFile || !hasContent) {
+
+    // Check if we have either letterhead file OR header/footer config
+    const hasTemplate =
+      letterheadFile ||
+      (headerFooterConfig &&
+        (headerFooterConfig.headerImage || headerFooterConfig.footerImage));
+
+    if (!hasTemplate || !hasContent) {
       if (previewUrlRef.current) {
         URL.revokeObjectURL(previewUrlRef.current);
         setPreviewUrl(null);
@@ -49,7 +63,7 @@ export function usePdfGenerator(
       return;
     }
 
-    // Debounce: wait 500ms before generating (reduced from 800ms)
+    // Debounce: wait 500ms before generating
     timeoutRef.current = setTimeout(async () => {
       setIsGenerating(true);
       setError(null);
@@ -58,12 +72,31 @@ export function usePdfGenerator(
       abortControllerRef.current = new AbortController();
 
       try {
-        const pdfBytes = await generatePdfWithLetterhead(
-          letterheadFile,
-          content,
-          placeholderValues,
-          config
-        );
+        let pdfBytes;
+
+        // Use header/footer images if available, otherwise use PDF template
+        if (
+          headerFooterConfig &&
+          (headerFooterConfig.headerImage || headerFooterConfig.footerImage)
+        ) {
+          pdfBytes = await generatePdfWithHeaderFooter(
+            headerFooterConfig,
+            content,
+            placeholderValues,
+            config
+          );
+        } else if (letterheadFile) {
+          pdfBytes = await generatePdfWithLetterhead(
+            letterheadFile,
+            content,
+            placeholderValues,
+            config
+          );
+        } else {
+          throw new Error(
+            "Please provide either a letterhead PDF or header/footer images"
+          );
+        }
 
         // Check if operation was aborted
         if (abortControllerRef.current.signal.aborted) {
@@ -104,7 +137,7 @@ export function usePdfGenerator(
         abortControllerRef.current.abort();
       }
     };
-  }, [letterheadFile, content, placeholderValues, config]);
+  }, [letterheadFile, headerFooterConfig, content, placeholderValues, config]);
 
   // Cleanup on unmount
   useEffect(() => {

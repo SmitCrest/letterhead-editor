@@ -1,7 +1,64 @@
-import { memo, useCallback, useState } from "react";
+import { memo, useCallback, useState, useMemo } from "react";
 
-const PdfConfig = memo(({ config, onConfigChange }) => {
+const PdfConfig = memo(({ config, onConfigChange, headerFooterConfig }) => {
   const [isOpen, setIsOpen] = useState(false);
+
+  // Calculate which pages will have headers/footers based on rules
+  const pageConfig = useMemo(() => {
+    const headerRule = headerFooterConfig?.headerRule || "all";
+    const footerRule = headerFooterConfig?.footerRule || "all";
+    const hasHeader = !!headerFooterConfig?.headerImage;
+    const hasFooter = !!headerFooterConfig?.footerImage;
+
+    // Determine what pages have header/footer
+    const firstPageHasHeader =
+      hasHeader && (headerRule === "all" || headerRule === "first");
+    const firstPageHasFooter =
+      hasFooter && (footerRule === "all" || footerRule === "except-last");
+    const otherPagesHaveHeader =
+      hasHeader && (headerRule === "all" || headerRule === "except-first");
+    const otherPagesHaveFooter =
+      hasFooter && (footerRule === "all" || footerRule === "except-last");
+    const lastPageHasHeader =
+      hasHeader && (headerRule === "all" || headerRule === "except-first");
+    const lastPageHasFooter =
+      hasFooter && (footerRule === "all" || footerRule === "last");
+
+    // Check if header/footer applies to ALL pages (same for all)
+    const headerOnAllPages = hasHeader && headerRule === "all";
+    const footerOnAllPages = hasFooter && footerRule === "all";
+
+    // If header/footer is NOT on all pages, we need separate config for other pages
+    const needsOtherPagesConfig =
+      (hasHeader && !headerOnAllPages) || (hasFooter && !footerOnAllPages);
+
+    return {
+      // What pages have what
+      firstPage: {
+        hasHeader: firstPageHasHeader,
+        hasFooter: firstPageHasFooter,
+      },
+      otherPages: {
+        hasHeader: otherPagesHaveHeader,
+        hasFooter: otherPagesHaveFooter,
+      },
+      lastPage: {
+        hasHeader: lastPageHasHeader,
+        hasFooter: lastPageHasFooter,
+      },
+      // Whether we need separate "other pages" configuration
+      needsOtherPagesConfig,
+      // Whether repeat makes sense (only when both are on all pages)
+      canRepeatHeader: headerOnAllPages,
+      canRepeatFooter: footerOnAllPages,
+      // Helper flags
+      headerOnAllPages,
+      footerOnAllPages,
+      // Whether margins differ between first and other pages
+      topMarginDiffers: firstPageHasHeader !== otherPagesHaveHeader,
+      bottomMarginDiffers: firstPageHasFooter !== otherPagesHaveFooter,
+    };
+  }, [headerFooterConfig]);
 
   const handleMarginChange = useCallback(
     (field, value, isOtherPages = false) => {
@@ -23,18 +80,6 @@ const PdfConfig = memo(({ config, onConfigChange }) => {
           },
         });
       }
-    },
-    [config, onConfigChange]
-  );
-
-  const handleRepeatHeaderFooterChange = useCallback(
-    (checked) => {
-      onConfigChange({
-        ...config,
-        repeatHeaderFooter: checked,
-        // Clear other pages margins if repeat is enabled
-        ...(checked ? { otherPagesMargins: undefined } : {}),
-      });
     },
     [config, onConfigChange]
   );
@@ -76,11 +121,34 @@ const PdfConfig = memo(({ config, onConfigChange }) => {
           {/* First Page Margins Configuration */}
           <div>
             <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1.5 sm:mb-2">
-              First Page Margins (points)
+              {pageConfig.headerOnAllPages && pageConfig.footerOnAllPages
+                ? "Page Margins (points)"
+                : "First Page Margins (points)"}
+              {pageConfig.firstPage.hasHeader && (
+                <span className="ml-1 text-xs text-green-600 font-normal">
+                  (has header)
+                </span>
+              )}
+              {pageConfig.firstPage.hasFooter && (
+                <span className="ml-1 text-xs text-green-600 font-normal">
+                  (has footer)
+                </span>
+              )}
             </label>
             <div className="grid grid-cols-2 gap-2 sm:gap-3">
               <div>
-                <label className="block text-xs text-gray-600 mb-1">Top</label>
+                <label className="block text-xs text-gray-600 mb-1">
+                  Top
+                  {!pageConfig.firstPage.hasHeader &&
+                    headerFooterConfig?.headerImage && (
+                      <span className="text-blue-600 ml-1">
+                        (no header - can adjust)
+                      </span>
+                    )}
+                  {pageConfig.firstPage.hasHeader && (
+                    <span className="text-gray-400 ml-1">(header present)</span>
+                  )}
+                </label>
                 <input
                   type="number"
                   min="0"
@@ -106,6 +174,15 @@ const PdfConfig = memo(({ config, onConfigChange }) => {
               <div>
                 <label className="block text-xs text-gray-600 mb-1">
                   Bottom
+                  {!pageConfig.firstPage.hasFooter &&
+                    headerFooterConfig?.footerImage && (
+                      <span className="text-blue-600 ml-1">
+                        (no footer - can adjust)
+                      </span>
+                    )}
+                  {pageConfig.firstPage.hasFooter && (
+                    <span className="text-gray-400 ml-1">(footer present)</span>
+                  )}
                 </label>
                 <input
                   type="number"
@@ -130,25 +207,45 @@ const PdfConfig = memo(({ config, onConfigChange }) => {
             </div>
           </div>
 
-          {/* Other Pages Margins (only show when repeat is disabled) */}
-          {!config.repeatHeaderFooter && (
+          {/* Other Pages Margins - Show when header/footer is NOT on all pages */}
+          {pageConfig.needsOtherPagesConfig && (
             <div className="pt-2 border-t border-gray-200">
               <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1.5 sm:mb-2">
                 Other Pages Margins (points)
                 <span className="ml-1 text-xs text-gray-500 font-normal">
-                  (pages without header/footer)
+                  (
+                  {pageConfig.otherPages.hasHeader &&
+                  pageConfig.otherPages.hasFooter
+                    ? "subsequent pages (with header/footer)"
+                    : pageConfig.otherPages.hasHeader
+                    ? "subsequent pages (with header, no footer)"
+                    : pageConfig.otherPages.hasFooter
+                    ? "subsequent pages (no header, with footer)"
+                    : "subsequent pages (no header/footer)"}
+                  )
                 </span>
               </label>
               <div className="grid grid-cols-2 gap-2 sm:gap-3">
                 <div>
                   <label className="block text-xs text-gray-600 mb-1">
                     Top
+                    {!pageConfig.otherPages.hasHeader &&
+                      headerFooterConfig?.headerImage && (
+                        <span className="text-blue-600 ml-1">
+                          (no header - different from first)
+                        </span>
+                      )}
+                    {pageConfig.otherPages.hasHeader && (
+                      <span className="text-gray-400 ml-1">
+                        (header present)
+                      </span>
+                    )}
                   </label>
                   <input
                     type="number"
                     min="0"
                     step="1"
-                    value={config.otherPagesMargins?.top || config.margins.top}
+                    value={config.otherPagesMargins?.top ?? config.margins.top}
                     onChange={(e) =>
                       handleMarginChange("top", e.target.value, true)
                     }
@@ -175,13 +272,24 @@ const PdfConfig = memo(({ config, onConfigChange }) => {
                 <div>
                   <label className="block text-xs text-gray-600 mb-1">
                     Bottom
+                    {!pageConfig.otherPages.hasFooter &&
+                      headerFooterConfig?.footerImage && (
+                        <span className="text-blue-600 ml-1">
+                          (no footer - different from first)
+                        </span>
+                      )}
+                    {pageConfig.otherPages.hasFooter && (
+                      <span className="text-gray-400 ml-1">
+                        (footer present)
+                      </span>
+                    )}
                   </label>
                   <input
                     type="number"
                     min="0"
                     step="1"
                     value={
-                      config.otherPagesMargins?.bottom || config.margins.bottom
+                      config.otherPagesMargins?.bottom ?? config.margins.bottom
                     }
                     onChange={(e) =>
                       handleMarginChange("bottom", e.target.value, true)
@@ -210,27 +318,38 @@ const PdfConfig = memo(({ config, onConfigChange }) => {
             </div>
           )}
 
-          {/* Repeat Header/Footer Option */}
-          <div className="pt-2 border-t border-gray-200">
-            <label className="flex items-start cursor-pointer">
-              <input
-                type="checkbox"
-                checked={config.repeatHeaderFooter}
-                onChange={(e) =>
-                  handleRepeatHeaderFooterChange(e.target.checked)
-                }
-                className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500 mt-0.5 flex-shrink-0"
-              />
-              <span className="ml-2 text-xs sm:text-sm text-gray-700">
-                Repeat header and footer on new pages
-              </span>
-            </label>
-            <p className="ml-6 mt-1 text-xs text-gray-500 hidden sm:block">
-              {config.repeatHeaderFooter
-                ? "When enabled, the letterhead header and footer will be repeated on each new page created by page breaks."
-                : "When disabled, pages after the first will not have header/footer. You can configure different margins for those pages above."}
-            </p>
-          </div>
+          {/* Show info when header/footer doesn't apply to all pages */}
+          {pageConfig.needsOtherPagesConfig && (
+            <div className="pt-2 border-t border-gray-200">
+              <div className="bg-blue-50 border border-blue-200 rounded-md p-2">
+                <p className="text-xs text-blue-800">
+                  <strong>Info:</strong> Header and/or footer apply differently
+                  to first and other pages.
+                  {pageConfig.topMarginDiffers && (
+                    <span className="block mt-1">
+                      • Top margin differs: First page{" "}
+                      {pageConfig.firstPage.hasHeader ? "has" : "has no"}{" "}
+                      header, other pages{" "}
+                      {pageConfig.otherPages.hasHeader ? "have" : "have no"}{" "}
+                      header
+                    </span>
+                  )}
+                  {pageConfig.bottomMarginDiffers && (
+                    <span className="block mt-1">
+                      • Bottom margin differs: First page{" "}
+                      {pageConfig.firstPage.hasFooter ? "has" : "has no"}{" "}
+                      footer, other pages{" "}
+                      {pageConfig.otherPages.hasFooter ? "have" : "have no"}{" "}
+                      footer
+                    </span>
+                  )}
+                  <span className="block mt-2 font-medium">
+                    Adjust margins above for pages without header/footer.
+                  </span>
+                </p>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
